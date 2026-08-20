@@ -461,6 +461,56 @@
           max-width: none;
         }
       }
+
+      /* --- Barre d'opérateurs (mobile) --------------------------------------
+         Le clavier numérique n'offre ni + − × ÷ ni parenthèses : cette barre
+         les fournit, au-dessus du clavier logiciel. */
+
+      .opbar {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        z-index: 20;
+        display: none;
+        gap: 6px;
+        padding: 7px;
+        max-width: calc(100vw - 24px);
+        overflow-x: auto;
+        border-radius: 999px;
+        transform: translate(-50%, 160%);
+        opacity: 0;
+        pointer-events: none;
+
+        background: var(--glass-strong);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--specular), var(--lift);
+
+        transition: transform 0.4s var(--spring), opacity 0.25s ease;
+      }
+
+      .opbar--visible {
+        transform: translate(-50%, 0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .opbar button {
+        flex: 0 0 auto;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        font-size: 1.1rem;
+        font-weight: 600;
+      }
+
+      /* Uniquement là où il n'y a pas de vrai clavier */
+      @media (hover: none), (max-width: 640px) {
+        .opbar {
+          display: flex;
+        }
+      }
     </style>
   </head>
   <body>
@@ -491,6 +541,15 @@
           <button type="button" id="clear">Effacer</button>
         </div>
       </footer>
+      <div class="opbar" id="opbar" role="group" aria-label="Opérateurs">
+        <button type="button" data-insert="(">(</button>
+        <button type="button" data-insert=")">)</button>
+        <button type="button" data-insert="+">+</button>
+        <button type="button" data-insert="-">−</button>
+        <button type="button" data-insert="*">×</button>
+        <button type="button" data-insert="/">÷</button>
+        <button type="button" data-delete="1" aria-label="Effacer un caractère">⌫</button>
+      </div>
     </main>
 
     <script>
@@ -679,6 +738,34 @@
          4. Interface
          ===================================================================== */
 
+      /* Seuls les chiffres, séparateurs décimaux et opérateurs sont acceptés :
+         impossible de saisir du texte, au doigt comme au clavier physique. */
+      var ALLOWED = '0123456789.,+-*/%() '
+
+      function sanitize(text) {
+        var out = ''
+        for (var i = 0; i < text.length; i++) {
+          var c = text[i]
+          if (c === '×' || c === 'x' || c === 'X') c = '*'
+          else if (c === '÷' || c === ':') c = '/'
+          else if (c === '−' || c === '–') c = '-'
+          if (ALLOWED.indexOf(c) !== -1) out += c
+        }
+        return out
+      }
+
+      /** Retire les caractères interdits (frappe, collage, glisser-déposer)
+          en conservant la position du curseur. */
+      function enforce(input) {
+        var before = input.value
+        var clean = sanitize(before)
+        if (clean === before) return
+        var caret = input.selectionStart
+        var removed = caret - sanitize(before.slice(0, caret)).length
+        input.value = clean
+        input.setSelectionRange(caret - removed, caret - removed)
+      }
+
       var grid = document.getElementById('grid')
       var statusEl = document.getElementById('status')
       var ratesEl = document.getElementById('rates')
@@ -698,7 +785,8 @@
           '</span>' +
           '<span class="card__input">' +
           '<span class="card__symbol">' + currency.symbol + '</span>' +
-          '<input inputmode="text" autocomplete="off" spellcheck="false" placeholder="0" ' +
+          '<input inputmode="decimal" enterkeyhint="done" autocomplete="off" ' +
+          'autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="0" ' +
           'aria-label="Montant en ' + currency.label + '" />' +
           '</span>' +
           '<span class="card__result">—</span>'
@@ -708,15 +796,28 @@
         inputs[currency.code] = input
         results[currency.code] = card.querySelector('.card__result')
 
+        input.dataset.code = currency.code
+
         input.addEventListener('input', function () {
+          enforce(input)
           setSource(currency.code)
           propagate(currency.code)
         })
 
+        input.addEventListener('focus', function () {
+          showOpbar(input)
+        })
+
         // À la sortie du champ, l'expression est remplacée par son résultat.
         input.addEventListener('blur', function () {
+          hideOpbar()
           var result = evaluate(input.value)
           if (result.ok) input.value = toInputValue(result.value)
+        })
+
+        // Entrée valide le calcul et referme le clavier.
+        input.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') input.blur()
         })
 
         grid.appendChild(card)
@@ -813,6 +914,61 @@
         statusEl.textContent = HINT
         statusEl.classList.remove('status--error')
         inputs[source].focus()
+      })
+
+      /* =====================================================================
+         6. Barre d'opérateurs (mobile)
+         ===================================================================== */
+
+      var opbar = document.getElementById('opbar')
+      var activeInput = null
+
+      function showOpbar(input) {
+        activeInput = input
+        opbar.classList.add('opbar--visible')
+        placeOpbar()
+      }
+
+      function hideOpbar() {
+        activeInput = null
+        opbar.classList.remove('opbar--visible')
+      }
+
+      /* Sur iOS, le clavier logiciel recouvre le bas de la fenêtre : on remonte
+         la barre de sa hauteur, mesurée via visualViewport. */
+      function placeOpbar() {
+        var vv = window.visualViewport
+        if (!vv) return
+        var covered = window.innerHeight - vv.height - vv.offsetTop
+        opbar.style.bottom = Math.max(covered, 0) + 16 + 'px'
+      }
+
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', placeOpbar)
+        window.visualViewport.addEventListener('scroll', placeOpbar)
+      }
+
+      // pointerdown plutôt que click : preventDefault garde le focus dans le
+      // champ, sinon le blur évaluerait l'expression avant la fin de la saisie.
+      opbar.addEventListener('pointerdown', function (event) {
+        var button = event.target.closest('button')
+        if (!button || !activeInput) return
+        event.preventDefault()
+
+        var input = activeInput
+        var start = input.selectionStart
+        var end = input.selectionEnd
+
+        if (button.dataset.delete) {
+          if (start === end && start > 0) start--
+          if (start === end) return
+          input.setRangeText('', start, end, 'end')
+        } else {
+          input.setRangeText(button.dataset.insert, start, end, 'end')
+        }
+
+        setSource(input.dataset.code)
+        propagate(input.dataset.code)
       })
 
       statusEl.textContent = HINT
