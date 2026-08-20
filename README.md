@@ -1,24 +1,19 @@
 # Convertisseur CAD · USD · EUR
 
-Application React qui affiche simultanément un montant en **dollars canadiens**, **dollars
-américains** et **euros**. Chaque champ accepte un vrai calcul (`+ - * /`, parenthèses) et met à jour
-les deux autres devises à chaque frappe.
+Application web d'un seul fichier — [index.html](index.html) — qui affiche simultanément un montant
+en **dollars canadiens**, **dollars américains** et **euros**. Chaque champ accepte un vrai calcul
+(`+ - * /`, parenthèses) et met à jour les deux autres devises à chaque frappe.
 
-![Aperçu : trois cartes CAD / USD / EUR côte à côte](https://placehold.co/960x260/f6f7fb/6b7280?text=CAD+%C2%B7+USD+%C2%B7+EUR)
+## Utilisation
 
-## Démarrage
+Ouvrez `index.html` dans un navigateur : double-clic, ou glissez le fichier dans une fenêtre.
+Aucune installation, aucune dépendance, aucune étape de build.
+
+Pour le servir en local (utile si votre navigateur restreint les requêtes réseau depuis `file://`) :
 
 ```bash
-npm install
-npm run dev     # http://localhost:5173
+python3 -m http.server 8000   # puis http://localhost:8000
 ```
-
-| Script            | Rôle                                          |
-| ----------------- | --------------------------------------------- |
-| `npm run dev`     | Serveur de développement Vite (HMR)           |
-| `npm run build`   | Build de production dans `dist/`              |
-| `npm run preview` | Sert le build de production en local          |
-| `npm test`        | Tests unitaires de l'évaluateur (Vitest)      |
 
 ## Fonctionnalités
 
@@ -36,23 +31,24 @@ npm run dev     # http://localhost:5173
   spéculaires, coins très arrondis et dégradés animés en arrière-plan, en clair comme en sombre.
 - **Thème clair / sombre** automatique selon les préférences système.
 
-## Architecture
+## Structure du fichier
 
-```
-src/
-├── evaluate.js       Parseur d'expressions arithmétiques (sans eval)
-├── evaluate.test.js  Tests unitaires du parseur
-├── rates.js          Devises, appel API, conversion via la base EUR
-├── App.jsx           Interface et propagation entre les trois champs
-├── index.css         Styles « liquid glass » et thèmes clair / sombre
-└── main.jsx          Point d'entrée React
-```
+`index.html` contient tout : le balisage, le `<style>` et le `<script>`. Le script est découpé en
+cinq sections commentées.
+
+| Section          | Rôle                                                     |
+| ---------------- | -------------------------------------------------------- |
+| 1. Devises       | Liste des devises (son ordre pilote l'affichage), taux   |
+| 2. Évaluateur    | Tokenizer + parseur d'expressions arithmétiques          |
+| 3. Formatage     | Valeurs réinjectables dans un champ, montants localisés  |
+| 4. Interface     | Construction des cartes, saisie, propagation             |
+| 5. Taux du jour  | Appel réseau, repli hors ligne, recalcul                 |
 
 ### L'évaluateur
 
-`src/evaluate.js` n'utilise **pas `eval()`** ni `new Function()` : c'est un tokenizer suivi d'une
-descente récursive sur cette grammaire, ce qui exclut toute exécution de code arbitraire depuis un
-champ de saisie.
+Il n'utilise **pas `eval()`** ni `new Function()` : c'est un tokenizer suivi d'une descente
+récursive sur cette grammaire, ce qui exclut toute exécution de code arbitraire depuis un champ de
+saisie.
 
 ```
 expression := terme (('+' | '-') terme)*
@@ -70,21 +66,22 @@ evaluate('2 +')         // { ok: false, error: 'Expression incomplète' }
 evaluate('1 / 0')       // { ok: false, error: 'Résultat non fini (division par zéro ?)' }
 ```
 
-Une expression invalide laisse simplement les autres champs inchangés et affiche le message sous la
-grille — la saisie n'est jamais bloquée en cours de frappe.
+Une expression invalide laisse les autres champs inchangés et affiche le message sous la grille —
+la saisie n'est jamais bloquée en cours de frappe.
 
 ### Les taux
 
 Tous les taux sont stockés en base EUR (`{ EUR: 1, CAD: …, USD: … }`) et les conversions passent par
-cette base : `convert(montant, de, vers, taux)`. Un rafraîchissement des taux relance le calcul
-depuis le dernier champ saisi, pas depuis les valeurs affichées.
+cette base : `convert(montant, de, vers)`. Un rafraîchissement des taux relance le calcul depuis le
+dernier champ saisi, pas depuis les valeurs affichées.
+
+### Changer l'ordre des cartes
+
+C'est l'ordre du tableau `CURRENCIES`, en tête du script, qui détermine l'ordre d'affichage — et
+la première entrée est la carte sélectionnée au démarrage.
 
 ## Limite connue
 
 Les montants propagés d'un champ à l'autre sont **arrondis à 2 décimales**. Si vous éditez ensuite
-un champ ainsi arrondi, le calcul repart de la valeur affichée : un aller-retour EUR → USD → EUR
+un champ ainsi arrondi, le calcul repart de la valeur affichée : un aller-retour CAD → EUR → CAD
 peut donc décaler d'un centime.
-
-## Stack
-
-React 19 · Vite 7 · Vitest 3 — aucune dépendance d'exécution en dehors de React.

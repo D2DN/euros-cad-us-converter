@@ -3,10 +3,822 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Convertisseur EUR / CAD / USD</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>Convertisseur CAD · USD · EUR</title>
+    <style>
+      /* ----------------------------------------------------------------------
+         Liquid Glass — surfaces translucides floutées (backdrop-filter),
+         bordures spéculaires et coins très arrondis.
+         ---------------------------------------------------------------------- */
+
+      :root {
+        --text: #1c1c1e;
+        --muted: rgba(28, 28, 30, 0.56);
+        --danger: #d1410a;
+        --tint: 99, 91, 255;
+
+        --glass: rgba(255, 255, 255, 0.5);
+        --glass-strong: rgba(255, 255, 255, 0.68);
+        --glass-edge: rgba(255, 255, 255, 0.75);
+        --glass-blur: blur(28px) saturate(190%);
+
+        --specular: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+          inset 0 -1px 1px rgba(255, 255, 255, 0.35),
+          inset 0 0 24px rgba(255, 255, 255, 0.22);
+        --lift: 0 2px 8px rgba(20, 22, 40, 0.06), 0 18px 48px rgba(20, 22, 40, 0.12);
+
+        --spring: cubic-bezier(0.32, 1.4, 0.42, 1);
+        color-scheme: light dark;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #f2f2f7;
+          --muted: rgba(235, 235, 245, 0.6);
+          --danger: #ff9f45;
+          --tint: 138, 132, 255;
+
+          --glass: rgba(120, 125, 150, 0.16);
+          --glass-strong: rgba(130, 135, 160, 0.24);
+          --glass-edge: rgba(255, 255, 255, 0.18);
+          --glass-blur: blur(30px) saturate(180%);
+
+          --specular: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+            inset 0 -1px 1px rgba(255, 255, 255, 0.06),
+            inset 0 0 28px rgba(255, 255, 255, 0.05);
+          --lift: 0 2px 10px rgba(0, 0, 0, 0.35), 0 20px 56px rgba(0, 0, 0, 0.45);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 20px;
+        color: var(--text);
+        background: #eef0f6;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+          'Helvetica Neue', ui-sans-serif, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #07070c;
+        }
+      }
+
+      /* --- Arrière-plan coloré : c'est lui que le verre réfracte ----------- */
+
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        overflow: hidden;
+        pointer-events: none;
+      }
+
+      .backdrop__blob {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(70px);
+        opacity: 0.72;
+        will-change: transform;
+      }
+
+      .backdrop__blob--a {
+        width: 52vw;
+        height: 52vw;
+        top: -14vw;
+        left: -8vw;
+        background: radial-gradient(circle, #7b6cff 0%, rgba(123, 108, 255, 0) 70%);
+        animation: drift-a 22s ease-in-out infinite alternate;
+      }
+
+      .backdrop__blob--b {
+        width: 46vw;
+        height: 46vw;
+        bottom: -16vw;
+        right: -6vw;
+        background: radial-gradient(circle, #ff7ab8 0%, rgba(255, 122, 184, 0) 70%);
+        animation: drift-b 26s ease-in-out infinite alternate;
+      }
+
+      .backdrop__blob--c {
+        width: 40vw;
+        height: 40vw;
+        top: 32vh;
+        left: 42vw;
+        background: radial-gradient(circle, #35d1f5 0%, rgba(53, 209, 245, 0) 70%);
+        animation: drift-c 19s ease-in-out infinite alternate;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .backdrop__blob {
+          opacity: 0.55;
+        }
+      }
+
+      @keyframes drift-a {
+        to {
+          transform: translate3d(12vw, 10vh, 0) scale(1.15);
+        }
+      }
+      @keyframes drift-b {
+        to {
+          transform: translate3d(-14vw, -8vh, 0) scale(1.2);
+        }
+      }
+      @keyframes drift-c {
+        to {
+          transform: translate3d(-10vw, 12vh, 0) scale(0.85);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .backdrop__blob {
+          animation: none;
+        }
+      }
+
+      /* --- Mise en page ---------------------------------------------------- */
+
+      .app {
+        width: 100%;
+        max-width: 980px;
+      }
+
+      .header {
+        padding: 0 6px;
+      }
+
+      .header h1 {
+        margin: 0 0 10px;
+        font-size: clamp(1.75rem, 4vw, 2.4rem);
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+
+      .subtitle {
+        margin: 0 0 30px;
+        color: var(--muted);
+        line-height: 1.6;
+        max-width: 60ch;
+      }
+
+      .subtitle code {
+        background: var(--glass-strong);
+        border: 1px solid var(--glass-edge);
+        border-radius: 7px;
+        padding: 1px 7px;
+        font-size: 0.88em;
+      }
+
+      /* Flex plutôt que grid : quand une carte se retrouve seule sur la
+         dernière ligne, elle garde sa largeur et reste centrée. */
+      .grid {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 18px;
+      }
+
+      /* --- Carte de verre --------------------------------------------------- */
+
+      .card {
+        position: relative;
+        isolation: isolate;
+        flex: 1 1 250px;
+        max-width: 315px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 22px 22px 20px;
+        border-radius: 30px;
+        cursor: text;
+
+        background: var(--glass);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--specular), var(--lift);
+
+        transition: transform 0.45s var(--spring), box-shadow 0.35s ease, background 0.35s ease;
+      }
+
+      /* Bande de lumière rasante sur le haut de la carte */
+      .card::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: linear-gradient(
+          155deg,
+          rgba(255, 255, 255, 0.55) 0%,
+          rgba(255, 255, 255, 0.08) 34%,
+          rgba(255, 255, 255, 0) 62%
+        );
+        pointer-events: none;
+        z-index: -1;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .card::before {
+          background: linear-gradient(
+            155deg,
+            rgba(255, 255, 255, 0.16) 0%,
+            rgba(255, 255, 255, 0.03) 36%,
+            rgba(255, 255, 255, 0) 64%
+          );
+        }
+      }
+
+      .card:hover {
+        transform: translateY(-3px);
+      }
+
+      .card--active {
+        background: var(--glass-strong);
+        box-shadow: var(--specular), var(--lift), 0 0 0 3px rgba(var(--tint), 0.35);
+      }
+
+      .card__head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.82rem;
+      }
+
+      .card__flag {
+        font-size: 1.2rem;
+      }
+
+      .card__code {
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+
+      .card__label {
+        color: var(--muted);
+      }
+
+      /* --- Champ de saisie : verre creusé ----------------------------------- */
+
+      .card__input {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.34);
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        box-shadow: inset 0 1px 3px rgba(20, 22, 40, 0.08);
+        transition: background 0.3s ease, border-color 0.3s ease;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .card__input {
+          background: rgba(10, 10, 18, 0.24);
+          border-color: rgba(255, 255, 255, 0.12);
+          box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+        }
+      }
+
+      .card:focus-within .card__input {
+        background: rgba(255, 255, 255, 0.52);
+        border-color: rgba(var(--tint), 0.5);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .card:focus-within .card__input {
+          background: rgba(10, 10, 18, 0.34);
+        }
+      }
+
+      .card__symbol {
+        font-size: 1.3rem;
+        color: var(--muted);
+      }
+
+      .card__input input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 1.7rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+        padding: 0;
+      }
+
+      .card__result {
+        padding-left: 4px;
+        font-size: 0.88rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* --- Barre de statut et pied de page ---------------------------------- */
+
+      .status {
+        margin: 22px 8px;
+        font-size: 0.86rem;
+        color: var(--muted);
+        min-height: 1.4em;
+      }
+
+      .status--error {
+        color: var(--danger);
+        font-weight: 600;
+      }
+
+      .footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 20px;
+        border-radius: 26px;
+
+        background: var(--glass);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--specular), var(--lift);
+      }
+
+      .rates {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        font-size: 0.84rem;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .footer__actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .badge {
+        font-size: 0.76rem;
+        color: var(--muted);
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.34);
+        border: 1px solid rgba(255, 255, 255, 0.45);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .badge {
+          background: rgba(255, 255, 255, 0.07);
+          border-color: rgba(255, 255, 255, 0.12);
+        }
+      }
+
+      .badge[data-status='fallback'] {
+        color: var(--danger);
+      }
+
+      /* Boutons capsule en verre */
+      button {
+        font: inherit;
+        font-size: 0.84rem;
+        font-weight: 500;
+        padding: 8px 18px;
+        border-radius: 999px;
+        color: var(--text);
+        cursor: pointer;
+
+        background: rgba(255, 255, 255, 0.46);
+        -webkit-backdrop-filter: blur(12px) saturate(160%);
+        backdrop-filter: blur(12px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.6);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 2px 8px rgba(20, 22, 40, 0.1);
+
+        transition: transform 0.35s var(--spring), background 0.25s ease, box-shadow 0.25s ease;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        button {
+          background: rgba(255, 255, 255, 0.1);
+          border-color: rgba(255, 255, 255, 0.16);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+      }
+
+      button:hover {
+        background: rgba(255, 255, 255, 0.68);
+        transform: translateY(-1px);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        button:hover {
+          background: rgba(255, 255, 255, 0.18);
+        }
+      }
+
+      button:active {
+        transform: scale(0.96);
+      }
+
+      :focus-visible {
+        outline: 2px solid rgba(var(--tint), 0.8);
+        outline-offset: 3px;
+      }
+
+      /* Repli pour les navigateurs sans backdrop-filter : on opacifie le verre */
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .card,
+        .footer {
+          background: rgba(255, 255, 255, 0.88);
+        }
+
+        @media (prefers-color-scheme: dark) {
+          .card,
+          .footer {
+            background: rgba(28, 30, 42, 0.92);
+          }
+        }
+      }
+
+      @media (max-width: 640px) {
+        .card {
+          max-width: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <main class="app">
+      <div class="backdrop" aria-hidden="true">
+        <span class="backdrop__blob backdrop__blob--a"></span>
+        <span class="backdrop__blob backdrop__blob--b"></span>
+        <span class="backdrop__blob backdrop__blob--c"></span>
+      </div>
+
+      <header class="header">
+        <h1>Convertisseur CAD · USD · EUR</h1>
+        <p class="subtitle">
+          Tapez un montant ou un calcul (<code>+ − × ÷</code>, parenthèses) dans n’importe quelle
+          case : les deux autres se mettent à jour instantanément.
+        </p>
+      </header>
+
+      <section class="grid" id="grid"></section>
+
+      <p class="status" id="status" role="status"></p>
+
+      <footer class="footer">
+        <div class="rates" id="rates"></div>
+        <div class="footer__actions">
+          <span class="badge" id="badge" data-status="loading">Chargement des taux…</span>
+          <button type="button" id="refresh">Actualiser</button>
+          <button type="button" id="clear">Effacer</button>
+        </div>
+      </footer>
+    </main>
+
+    <script>
+      'use strict'
+
+      /* =====================================================================
+         1. Devises et taux
+         ===================================================================== */
+
+      var CURRENCIES = [
+        { code: 'CAD', label: 'Dollar canadien', symbol: '$', flag: '🇨🇦', locale: 'fr-CA' },
+        { code: 'USD', label: 'Dollar américain', symbol: '$', flag: '🇺🇸', locale: 'en-US' },
+        { code: 'EUR', label: 'Euro', symbol: '€', flag: '🇪🇺', locale: 'fr-FR' },
+      ]
+
+      // Taux de secours (base EUR) si l'API n'est pas joignable (hors ligne, etc.).
+      var FALLBACK_RATES = { EUR: 1, CAD: 1.58, USD: 1.09 }
+      var ENDPOINT = 'https://api.frankfurter.app/latest?base=EUR&symbols=USD,CAD'
+
+      var rates = FALLBACK_RATES
+      var source = CURRENCIES[0].code
+      var HINT = 'Exemples : 12,5 * 3   ·   (100 + 20) / 2   ·   45.90 - 9'
+
+      /** Convertit un montant d'une devise vers une autre via la base EUR. */
+      function convert(amount, from, to) {
+        if (from === to) return amount
+        return (amount / rates[from]) * rates[to]
+      }
+
+      /* =====================================================================
+         2. Évaluateur d'expressions (+ - * / % parenthèses)
+         Écrit à la main : pas d'eval(), donc pas d'exécution de code arbitraire.
+         ===================================================================== */
+
+      function isDigit(c) {
+        return c >= '0' && c <= '9'
+      }
+
+      function tokenize(input) {
+        var tokens = []
+        var i = 0
+        while (i < input.length) {
+          var c = input[i]
+          if (c === ' ' || c === '\t' || c === ' ' || c === ' ' || c === '_' || c === "'") {
+            i++
+            continue
+          }
+          if (isDigit(c) || c === '.' || c === ',') {
+            var num = ''
+            while (i < input.length && (isDigit(input[i]) || input[i] === '.' || input[i] === ',')) {
+              // la virgule est traitée comme séparateur décimal (usage FR)
+              num += input[i] === ',' ? '.' : input[i]
+              i++
+            }
+            if (num.split('.').length > 2) throw new SyntaxError('Nombre invalide')
+            if (num === '.') throw new SyntaxError('Nombre invalide')
+            tokens.push({ type: 'num', value: Number(num) })
+            continue
+          }
+          if ('+-*/()%'.indexOf(c) !== -1) {
+            tokens.push({ type: c })
+            i++
+            continue
+          }
+          if (c === '×' || c === 'x' || c === 'X') {
+            tokens.push({ type: '*' })
+            i++
+            continue
+          }
+          if (c === '÷' || c === ':') {
+            tokens.push({ type: '/' })
+            i++
+            continue
+          }
+          if (c === '−' || c === '–') {
+            tokens.push({ type: '-' })
+            i++
+            continue
+          }
+          throw new SyntaxError('Caractère inattendu : « ' + c + ' »')
+        }
+        return tokens
+      }
+
+      // Grammaire :
+      //   expression := terme (('+' | '-') terme)*
+      //   terme      := unaire (('*' | '/' | '%') unaire)*
+      //   unaire     := ('+' | '-') unaire | primaire
+      //   primaire   := nombre | '(' expression ')'
+      function parse(tokens) {
+        var pos = 0
+
+        function peek() {
+          return tokens[pos]
+        }
+
+        function eat(type) {
+          if (peek() && peek().type === type) return tokens[pos++]
+          return null
+        }
+
+        function expression() {
+          var left = term()
+          for (;;) {
+            if (eat('+')) left += term()
+            else if (eat('-')) left -= term()
+            else return left
+          }
+        }
+
+        function term() {
+          var left = unary()
+          for (;;) {
+            if (eat('*')) left *= unary()
+            else if (eat('/')) left /= unary()
+            else if (eat('%')) left %= unary()
+            else return left
+          }
+        }
+
+        function unary() {
+          if (eat('-')) return -unary()
+          if (eat('+')) return unary()
+          return primary()
+        }
+
+        function primary() {
+          var token = peek()
+          if (!token) throw new SyntaxError('Expression incomplète')
+          if (token.type === 'num') {
+            pos++
+            return token.value
+          }
+          if (eat('(')) {
+            var value = expression()
+            if (!eat(')')) throw new SyntaxError('Parenthèse fermante manquante')
+            return value
+          }
+          throw new SyntaxError('Opérateur inattendu : « ' + token.type + ' »')
+        }
+
+        var result = expression()
+        if (pos < tokens.length) throw new SyntaxError('Expression invalide')
+        return result
+      }
+
+      /**
+       * Évalue une expression.
+       * @returns {{ok: true, value: number|null} | {ok: false, error: string}}
+       *          Une chaîne vide renvoie { ok: true, value: null }.
+       */
+      function evaluate(input) {
+        var trimmed = String(input == null ? '' : input).trim()
+        if (trimmed === '') return { ok: true, value: null }
+        try {
+          var value = parse(tokenize(trimmed))
+          if (!isFinite(value)) {
+            return { ok: false, error: 'Résultat non fini (division par zéro ?)' }
+          }
+          return { ok: true, value: value }
+        } catch (error) {
+          return { ok: false, error: error.message }
+        }
+      }
+
+      /* =====================================================================
+         3. Formatage
+         ===================================================================== */
+
+      /** Formate un nombre pour être réinjectable dans un input (sans séparateur de milliers). */
+      function toInputValue(value) {
+        if (value === null) return ''
+        var rounded = Math.round(value * 100) / 100
+        return Object.is(rounded, -0) ? '0' : String(rounded)
+      }
+
+      function formatMoney(value, currency) {
+        if (value === null || !isFinite(value)) return '—'
+        return new Intl.NumberFormat(currency.locale, {
+          style: 'currency',
+          currency: currency.code,
+        }).format(value)
+      }
+
+      /* =====================================================================
+         4. Interface
+         ===================================================================== */
+
+      var grid = document.getElementById('grid')
+      var statusEl = document.getElementById('status')
+      var ratesEl = document.getElementById('rates')
+      var badge = document.getElementById('badge')
+      var cards = {}
+      var inputs = {}
+      var results = {}
+
+      CURRENCIES.forEach(function (currency) {
+        var card = document.createElement('label')
+        card.className = 'card'
+        card.innerHTML =
+          '<span class="card__head">' +
+          '<span class="card__flag" aria-hidden="true">' + currency.flag + '</span>' +
+          '<span class="card__code">' + currency.code + '</span>' +
+          '<span class="card__label">' + currency.label + '</span>' +
+          '</span>' +
+          '<span class="card__input">' +
+          '<span class="card__symbol">' + currency.symbol + '</span>' +
+          '<input inputmode="text" autocomplete="off" spellcheck="false" placeholder="0" ' +
+          'aria-label="Montant en ' + currency.label + '" />' +
+          '</span>' +
+          '<span class="card__result">—</span>'
+
+        var input = card.querySelector('input')
+        cards[currency.code] = card
+        inputs[currency.code] = input
+        results[currency.code] = card.querySelector('.card__result')
+
+        input.addEventListener('input', function () {
+          setSource(currency.code)
+          propagate(currency.code)
+        })
+
+        // À la sortie du champ, l'expression est remplacée par son résultat.
+        input.addEventListener('blur', function () {
+          var result = evaluate(input.value)
+          if (result.ok) input.value = toInputValue(result.value)
+        })
+
+        grid.appendChild(card)
+      })
+
+      function setSource(code) {
+        source = code
+        CURRENCIES.forEach(function (currency) {
+          cards[currency.code].classList.toggle('card--active', currency.code === code)
+        })
+      }
+
+      /** Recalcule les deux autres champs à partir du champ édité. */
+      function propagate(code) {
+        var result = evaluate(inputs[code].value)
+        if (!result.ok) {
+          statusEl.textContent = result.error
+          statusEl.classList.add('status--error')
+          return
+        }
+        statusEl.textContent = HINT
+        statusEl.classList.remove('status--error')
+
+        CURRENCIES.forEach(function (currency) {
+          if (currency.code === code) return
+          inputs[currency.code].value =
+            result.value === null ? '' : toInputValue(convert(result.value, code, currency.code))
+        })
+        renderResults(result.value, code)
+      }
+
+      /** Met à jour les montants formatés sous chaque champ. */
+      function renderResults(value, from) {
+        CURRENCIES.forEach(function (currency) {
+          results[currency.code].textContent =
+            value === null ? '—' : formatMoney(convert(value, from, currency.code), currency)
+        })
+      }
+
+      function renderRates() {
+        ratesEl.innerHTML = ''
+        CURRENCIES.filter(function (c) {
+          return c.code !== 'EUR'
+        }).forEach(function (currency) {
+          var span = document.createElement('span')
+          span.className = 'rates__item'
+          span.textContent = '1 € = ' + rates[currency.code].toFixed(4) + ' ' + currency.code
+          ratesEl.appendChild(span)
+        })
+      }
+
+      function setBadge(status, text) {
+        badge.dataset.status = status
+        badge.textContent = text
+      }
+
+      /* =====================================================================
+         5. Taux du jour
+         ===================================================================== */
+
+      function loadRates() {
+        setBadge('loading', 'Chargement des taux…')
+        fetch(ENDPOINT)
+          .then(function (response) {
+            if (!response.ok) throw new Error('API ' + response.status)
+            return response.json()
+          })
+          .then(function (data) {
+            var fresh = data.rates || {}
+            if (typeof fresh.USD !== 'number' || typeof fresh.CAD !== 'number') {
+              throw new Error('Réponse inattendue de l’API')
+            }
+            rates = { EUR: 1, USD: fresh.USD, CAD: fresh.CAD }
+            setBadge('live', 'Taux BCE du ' + data.date)
+          })
+          .catch(function () {
+            rates = FALLBACK_RATES
+            setBadge('fallback', 'Taux hors ligne (approximatifs)')
+          })
+          .then(function () {
+            renderRates()
+            // On reconvertit depuis le dernier champ saisi, pas depuis un affichage arrondi.
+            propagate(source)
+          })
+      }
+
+      document.getElementById('refresh').addEventListener('click', loadRates)
+
+      document.getElementById('clear').addEventListener('click', function () {
+        CURRENCIES.forEach(function (currency) {
+          inputs[currency.code].value = ''
+        })
+        renderResults(null, source)
+        statusEl.textContent = HINT
+        statusEl.classList.remove('status--error')
+        inputs[source].focus()
+      })
+
+      statusEl.textContent = HINT
+      setSource(source)
+      renderRates()
+      loadRates()
+    </script>
   </body>
 </html>
