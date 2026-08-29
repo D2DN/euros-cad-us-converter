@@ -466,18 +466,32 @@
          Le clavier numérique n'offre ni + − × ÷ ni parenthèses : cette barre
          les fournit, au-dessus du clavier logiciel. */
 
-      .opbar {
+      /* Couche de positionnement : ancrée en haut du viewport de mise en page,
+         puis translatée par JS sur le bas du viewport *visuel*. Ancrer par
+         `bottom` ne marche pas sur iOS — le clavier ne réduit pas le viewport
+         de mise en page, donc la barre se retrouve sous le clavier dès qu'on
+         scrolle. */
+      .opbar-layer {
         position: fixed;
-        left: 50%;
-        bottom: 16px;
+        top: 0;
+        left: 0;
+        width: 100%;
         z-index: 20;
         display: none;
+        justify-content: center;
+        pointer-events: none;
+        transform: translate3d(0, 0, 0);
+        will-change: transform;
+      }
+
+      .opbar {
+        display: flex;
         gap: 6px;
         padding: 7px;
         max-width: calc(100vw - 24px);
         overflow-x: auto;
         border-radius: 999px;
-        transform: translate(-50%, 160%);
+        transform: translateY(160%);
         opacity: 0;
         pointer-events: none;
 
@@ -491,7 +505,7 @@
       }
 
       .opbar--visible {
-        transform: translate(-50%, 0);
+        transform: translateY(0);
         opacity: 1;
         pointer-events: auto;
       }
@@ -507,7 +521,7 @@
 
       /* Uniquement là où il n'y a pas de vrai clavier */
       @media (hover: none), (max-width: 640px) {
-        .opbar {
+        .opbar-layer {
           display: flex;
         }
       }
@@ -541,14 +555,16 @@
           <button type="button" id="clear">Effacer</button>
         </div>
       </footer>
-      <div class="opbar" id="opbar" role="group" aria-label="Opérateurs">
-        <button type="button" data-insert="(">(</button>
-        <button type="button" data-insert=")">)</button>
-        <button type="button" data-insert="+">+</button>
-        <button type="button" data-insert="-">−</button>
-        <button type="button" data-insert="*">×</button>
-        <button type="button" data-insert="/">÷</button>
-        <button type="button" data-delete="1" aria-label="Effacer un caractère">⌫</button>
+      <div class="opbar-layer" id="opbar-layer">
+        <div class="opbar" id="opbar" role="group" aria-label="Opérateurs">
+          <button type="button" data-insert="(">(</button>
+          <button type="button" data-insert=")">)</button>
+          <button type="button" data-insert="+">+</button>
+          <button type="button" data-insert="-">−</button>
+          <button type="button" data-insert="*">×</button>
+          <button type="button" data-insert="/">÷</button>
+          <button type="button" data-delete="1" aria-label="Effacer un caractère">⌫</button>
+        </div>
       </div>
     </main>
 
@@ -921,32 +937,80 @@
          ===================================================================== */
 
       var opbar = document.getElementById('opbar')
+      var opbarLayer = document.getElementById('opbar-layer')
       var activeInput = null
+      var opbarFrame = 0
+      var lastOpbarY = null
+      var OPBAR_MARGIN = 16
 
       function showOpbar(input) {
         activeInput = input
         opbar.classList.add('opbar--visible')
         placeOpbar()
+        startOpbarTracking()
       }
 
       function hideOpbar() {
         activeInput = null
         opbar.classList.remove('opbar--visible')
+        stopOpbarTracking()
       }
 
-      /* Sur iOS, le clavier logiciel recouvre le bas de la fenêtre : on remonte
-         la barre de sa hauteur, mesurée via visualViewport. */
+      /* La couche est en `position: fixed; top: 0`, donc calée sur le viewport
+         de *mise en page*. Le clavier logiciel iOS ne le réduit pas : il ne
+         rétrécit que le viewport *visuel*, qui se décale en plus à chaque
+         scroll. On translate donc la couche pour poser la barre juste au-dessus
+         du bord bas du viewport visuel, exprimé dans le repère de la mise en
+         page (offsetTop + height). */
       function placeOpbar() {
         var vv = window.visualViewport
-        if (!vv) return
-        var covered = window.innerHeight - vv.height - vv.offsetTop
-        opbar.style.bottom = Math.max(covered, 0) + 16 + 'px'
+        var barHeight = opbar.offsetHeight || 56
+        var y
+
+        if (vv) {
+          y = vv.offsetTop + vv.height - barHeight - OPBAR_MARGIN
+        } else {
+          y = window.innerHeight - barHeight - OPBAR_MARGIN
+        }
+
+        if (y === lastOpbarY) return
+        lastOpbarY = y
+        opbarLayer.style.transform = 'translate3d(0, ' + y + 'px, 0)'
+      }
+
+      /* Safari iOS n'émet pas d'événement pendant le scroll inertiel et ne
+         repositionne les éléments fixes qu'à l'arrêt : sans boucle rAF pendant
+         que le clavier est ouvert, la barre décroche et passe sous le clavier. */
+      function trackOpbar() {
+        placeOpbar()
+        opbarFrame = requestAnimationFrame(trackOpbar)
+      }
+
+      function startOpbarTracking() {
+        if (opbarFrame) return
+        opbarFrame = requestAnimationFrame(trackOpbar)
+      }
+
+      function stopOpbarTracking() {
+        if (!opbarFrame) return
+        cancelAnimationFrame(opbarFrame)
+        opbarFrame = 0
       }
 
       if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', placeOpbar)
         window.visualViewport.addEventListener('scroll', placeOpbar)
       }
+      window.addEventListener('orientationchange', placeOpbar)
+
+      // La page peut être masquée clavier ouvert : inutile de tourner en tâche
+      // de fond, on reprend le suivi au retour.
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopOpbarTracking()
+        else if (activeInput) startOpbarTracking()
+      })
+
+      placeOpbar()
 
       // pointerdown plutôt que click : preventDefault garde le focus dans le
       // champ, sinon le blur évaluerait l'expression avant la fin de la saisie.
